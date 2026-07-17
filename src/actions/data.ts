@@ -547,6 +547,9 @@ export async function upsertMitra(formData: FormData) {
     const payload = {
         nama: formData.get("nama") as string,
         kategori: formData.get("kategori") as string,
+        tanggal_lahir: (formData.get("tanggal_lahir") as string) || null,
+        sosial_media: (formData.get("sosial_media") as string) || null,
+        email: (formData.get("email") as string) || null,
         kontak_wa: (formData.get("kontak_wa") as string) || null,
         alamat: (formData.get("alamat") as string) || null,
     };
@@ -558,6 +561,26 @@ export async function upsertMitra(formData: FormData) {
         const { error } = await supabase.from("mitra").insert(payload);
         if (error) return { error: error.message };
     }
+    revalidatePath("/dashboard/mitra");
+    return { success: true };
+}
+
+export async function publicSubmitMitraForm(formData: FormData) {
+    const adminSupabase = await createAdminClient();
+    const payload = {
+        nama: formData.get("nama") as string,
+        kategori: formData.get("kategori") as string,
+        tanggal_lahir: (formData.get("tanggal_lahir") as string) || null,
+        sosial_media: (formData.get("sosial_media") as string) || null,
+        email: (formData.get("email") as string) || null,
+        kontak_wa: (formData.get("kontak_wa") as string) || null,
+        alamat: (formData.get("alamat") as string) || null,
+    };
+
+    const { error } = await adminSupabase.from("mitra").insert(payload);
+    if (error) return { error: error.message };
+    
+    // We don't need to revalidate unless dashboard is currently viewed, but it's safe to do so
     revalidatePath("/dashboard/mitra");
     return { success: true };
 }

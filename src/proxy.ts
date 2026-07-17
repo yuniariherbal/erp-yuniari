@@ -8,7 +8,7 @@ export async function proxy(request: NextRequest) {
 
     const supabase = createServerClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY!,
         {
             cookies: {
                 getAll() {
@@ -38,6 +38,7 @@ export async function proxy(request: NextRequest) {
         !user &&
         !request.nextUrl.pathname.startsWith("/login") &&
         !request.nextUrl.pathname.startsWith("/register") &&
+        !request.nextUrl.pathname.startsWith("/form-mitra") &&
         request.nextUrl.pathname !== "/"
     ) {
         const url = request.nextUrl.clone();

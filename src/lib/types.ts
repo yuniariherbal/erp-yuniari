@@ -112,6 +112,9 @@ export type Mitra = {
     id: string;
     nama: string;
     kategori: "Reseller" | "Agen" | "Maklon" | null;
+    tanggal_lahir: string | null;
+    sosial_media: string | null;
+    email: string | null;
     kontak_wa: string | null;
     alamat: string | null;
     created_at: string;

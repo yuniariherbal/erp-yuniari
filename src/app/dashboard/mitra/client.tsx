@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { upsertMitra, deleteMitra } from "@/actions/data";
 import { exportToExcel } from "@/lib/export";
 import type { Mitra } from "@/lib/types";
@@ -16,11 +16,39 @@ import { Plus, Download, Trash2, Pencil, FileText } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
 
-export function MitraClient({ data }: { data: Mitra[] }) {
+export function MitraClient({ data: initialData }: { data: Mitra[] }) {
     const router = useRouter();
+    const supabase = createClient();
+    const [data, setData] = useState<Mitra[]>(initialData);
     const [open, setOpen] = useState(false);
     const [editing, setEditing] = useState<Mitra | null>(null);
+
+    // Sync with server updates
+    useEffect(() => {
+        setData(initialData);
+    }, [initialData]);
+
+    // Supabase Realtime Subscription
+    useEffect(() => {
+        const channel = supabase
+            .channel('realtime:mitra')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'mitra' }, (payload) => {
+                if (payload.eventType === 'INSERT') {
+                    setData((prev) => [payload.new as Mitra, ...prev]);
+                } else if (payload.eventType === 'UPDATE') {
+                    setData((prev) => prev.map((m) => m.id === payload.new.id ? payload.new as Mitra : m));
+                } else if (payload.eventType === 'DELETE') {
+                    setData((prev) => prev.filter((m) => m.id !== payload.old.id));
+                }
+            })
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [supabase]);
 
     async function handleSubmit(formData: FormData) {
         if (editing) formData.set("id", editing.id);
@@ -49,6 +77,9 @@ export function MitraClient({ data }: { data: Mitra[] }) {
         const exportData = data.map((d) => ({
             Nama: d.nama,
             Kategori: d.kategori || "-",
+            Email: d.email || "-",
+            "Tanggal Lahir": d.tanggal_lahir || "-",
+            "Sosial Media": d.sosial_media || "-",
             "Kontak WA": d.kontak_wa || "-",
             Alamat: d.alamat || "-",
         }));
@@ -82,6 +113,16 @@ export function MitraClient({ data }: { data: Mitra[] }) {
                                 </div>
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div className="space-y-2">
+                                        <Label>Email</Label>
+                                        <Input name="email" type="email" defaultValue={editing?.email || ""} placeholder="Email aktif" />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Tanggal Lahir</Label>
+                                        <Input name="tanggal_lahir" type="date" defaultValue={editing?.tanggal_lahir || ""} />
+                                    </div>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div className="space-y-2">
                                         <Label>Kategori</Label>
                                         <Select name="kategori" defaultValue={editing?.kategori || "Reseller"}>
                                             <SelectTrigger><SelectValue placeholder="Pilih Kategori" /></SelectTrigger>
@@ -97,9 +138,15 @@ export function MitraClient({ data }: { data: Mitra[] }) {
                                         <Input name="kontak_wa" defaultValue={editing?.kontak_wa || ""} placeholder="Contoh: 0812..." />
                                     </div>
                                 </div>
-                                <div className="space-y-2">
-                                    <Label>Alamat Pengiriman</Label>
-                                    <Input name="alamat" defaultValue={editing?.alamat || ""} placeholder="Alamat lengkap" />
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    <div className="space-y-2">
+                                        <Label>Sosial Media</Label>
+                                        <Input name="sosial_media" defaultValue={editing?.sosial_media || ""} placeholder="Instagram/TikTok url" />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label>Alamat Pengiriman</Label>
+                                        <Input name="alamat" defaultValue={editing?.alamat || ""} placeholder="Alamat lengkap" />
+                                    </div>
                                 </div>
                                 <Button type="submit" className="w-full">{editing ? "Update" : "Simpan"}</Button>
                             </form>
@@ -114,16 +161,20 @@ export function MitraClient({ data }: { data: Mitra[] }) {
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="min-w-[120px]">Nama Mitra</TableHead>
+                                    <TableHead className="min-w-[150px]">Nama Mitra</TableHead>
                                     <TableHead className="hidden sm:table-cell">Kategori</TableHead>
-                                    <TableHead>Kontak/Alamat</TableHead>
-                                    <TableHead className="w-[80px]"></TableHead>
+                                    <TableHead>WhatsApp</TableHead>
+                                    <TableHead className="hidden md:table-cell">Email</TableHead>
+                                    <TableHead className="hidden md:table-cell">Sosial Media</TableHead>
+                                    <TableHead className="hidden lg:table-cell">Tgl Lahir</TableHead>
+                                    <TableHead className="hidden lg:table-cell max-w-[200px]">Alamat</TableHead>
+                                    <TableHead className="w-[100px] text-right">Aksi</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {data.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">
+                                        <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
                                             Belum ada data mitra
                                         </TableCell>
                                     </TableRow>
@@ -132,7 +183,7 @@ export function MitraClient({ data }: { data: Mitra[] }) {
                                         <TableRow key={d.id}>
                                             <TableCell>
                                                 <div className="flex flex-col gap-1">
-                                                    <Link href={`/dashboard/tagihan?mitraId=${d.id}`} className="font-bold hover:underline decoration-zinc-400 underline-offset-4">
+                                                    <Link href={`/dashboard/tagihan?mitraId=${d.id}`} className="font-bold hover:underline decoration-zinc-400 underline-offset-4 line-clamp-1">
                                                         {d.nama}
                                                     </Link>
                                                     <div className="flex items-center gap-2 sm:hidden">
@@ -142,9 +193,6 @@ export function MitraClient({ data }: { data: Mitra[] }) {
                                                         } className="text-[10px] py-0 h-4">
                                                             {d.kategori}
                                                         </Badge>
-                                                        <span className="text-[10px] font-mono text-muted-foreground bg-zinc-100 dark:bg-zinc-800 px-1 rounded">
-                                                            ID: {d.id.slice(0, 5)}
-                                                        </span>
                                                     </div>
                                                 </div>
                                             </TableCell>
@@ -157,22 +205,33 @@ export function MitraClient({ data }: { data: Mitra[] }) {
                                                 </Badge>
                                             </TableCell>
                                             <TableCell>
-                                                <div className="flex flex-col gap-0.5">
-                                                    <p className="text-sm font-medium">{d.kontak_wa || "-"}</p>
-                                                    <p className="text-xs text-muted-foreground line-clamp-1">{d.alamat || "-"}</p>
+                                                <div className="flex flex-col gap-0.5 text-sm">
+                                                    {d.kontak_wa ? <span className="font-medium text-green-600 dark:text-green-400">{d.kontak_wa}</span> : <span className="text-muted-foreground">-</span>}
                                                 </div>
                                             </TableCell>
-                                            <TableCell>
+                                            <TableCell className="hidden md:table-cell text-sm">
+                                                {d.email ? <span className="text-xs text-muted-foreground break-all">{d.email}</span> : <span className="text-muted-foreground">-</span>}
+                                            </TableCell>
+                                            <TableCell className="hidden md:table-cell text-sm">
+                                                <span className="line-clamp-1" title={d.sosial_media || ""}>{d.sosial_media || "-"}</span>
+                                            </TableCell>
+                                            <TableCell className="hidden lg:table-cell text-sm whitespace-nowrap">
+                                                {d.tanggal_lahir ? new Date(d.tanggal_lahir).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : "-"}
+                                            </TableCell>
+                                            <TableCell className="hidden lg:table-cell text-sm">
+                                                <span className="line-clamp-2 max-w-[200px]" title={d.alamat || ""}>{d.alamat || "-"}</span>
+                                            </TableCell>
+                                            <TableCell className="text-right">
                                                 <div className="flex gap-1 justify-end">
                                                     <Button variant="ghost" size="icon" className="h-7 w-7" asChild title="Lihat Tagihan">
                                                         <Link href={`/dashboard/tagihan?mitraId=${d.id}`}>
                                                             <FileText className="h-3.5 w-3.5" />
                                                         </Link>
                                                     </Button>
-                                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditing(d); setOpen(true); }}>
+                                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditing(d); setOpen(true); }} title="Edit Mitra">
                                                         <Pencil className="h-3.5 w-3.5" />
                                                     </Button>
-                                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDelete(d.id)}>
+                                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleDelete(d.id)} title="Hapus Mitra">
                                                         <Trash2 className="h-3.5 w-3.5" />
                                                     </Button>
                                                 </div>
