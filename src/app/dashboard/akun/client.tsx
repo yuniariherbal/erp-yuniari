@@ -2,28 +2,38 @@
 
 import { useState } from "react";
 import { createAuthUser, resetUserPassword, deleteAuthUser } from "@/actions/data";
-import { UserAuth } from "@/lib/types";
+import type { UserAuth } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash2, KeyRound, ShieldAlert } from "lucide-react";
+import { Plus, Trash2, KeyRound, ShieldAlert, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
 
-export function ManageAkunClient({ usersList, currentUserId }: { usersList: UserAuth[], currentUserId: string }) {
-    const router = useRouter();
-
+export function ManageAkunClient({
+    usersList: initialUsers,
+    currentUserId,
+}: {
+    usersList: UserAuth[];
+    currentUserId: string;
+}) {
+    const [users, setUsers] = useState<UserAuth[]>(initialUsers);
+    const [prevInitial, setPrevInitial] = useState(initialUsers);
+    if (initialUsers !== prevInitial) {
+        setPrevInitial(initialUsers);
+        setUsers(initialUsers);
+    }
     const [isTambahOpen, setIsTambahOpen] = useState(false);
     const [isResetOpen, setIsResetOpen] = useState(false);
     const [selectedUserId, setSelectedUserId] = useState<string>("");
-
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     async function handleTambah(formData: FormData) {
+        if (isSubmitting) return;
         setIsSubmitting(true);
         const result = await createAuthUser(formData);
         setIsSubmitting(false);
@@ -31,13 +41,16 @@ export function ManageAkunClient({ usersList, currentUserId }: { usersList: User
         if (result.error) {
             toast.error(result.error);
         } else {
-            toast.success("Akun baru berhasil dibuat!");
+            if (result.data) {
+                setUsers((prev) => [result.data as UserAuth, ...prev]);
+            }
+            toast.success("Akun baru berhasil dibuat");
             setIsTambahOpen(false);
-            router.refresh();
         }
     }
 
     async function handleReset(formData: FormData) {
+        if (isSubmitting) return;
         setIsSubmitting(true);
         const result = await resetUserPassword(selectedUserId, formData);
         setIsSubmitting(false);
@@ -45,7 +58,7 @@ export function ManageAkunClient({ usersList, currentUserId }: { usersList: User
         if (result.error) {
             toast.error(result.error);
         } else {
-            toast.success("Password berhasil direset!");
+            toast.success("Password berhasil direset");
             setIsResetOpen(false);
         }
     }
@@ -55,33 +68,34 @@ export function ManageAkunClient({ usersList, currentUserId }: { usersList: User
             toast.error("Tidak bisa menghapus akun Anda sendiri!");
             return;
         }
+        if (!confirm("Hapus akses akun ini secara permanen?")) return;
 
-        if (confirm("Yakin ingin menghapus akses akun ini secara permanen? Akun yang dihapus tidak dapat dipulihkan.")) {
-            setIsSubmitting(true);
-            const result = await deleteAuthUser(id);
-            setIsSubmitting(false);
+        const snapshot = users;
+        setUsers((prev) => prev.filter((u) => u.id !== id));
 
-            if (result.error) {
-                toast.error(result.error);
-            } else {
-                toast.success("Akun berhasil dihapus.");
-                router.refresh();
-            }
+        const result = await deleteAuthUser(id);
+        if (result.error) {
+            setUsers(snapshot);
+            toast.error(result.error);
+        } else {
+            toast.success("Akun berhasil dihapus");
         }
     }
 
     return (
         <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white dark:bg-zinc-900 p-6 rounded-xl border">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                    <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
-                        <ShieldAlert className="h-6 w-6 text-red-500" /> Manajemen Akses (Admin)
+                    <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+                        <ShieldAlert className="h-6 w-6 text-primary" /> Manajemen Akses
                     </h1>
-                    <p className="text-muted-foreground mt-1">Kontrol akses masuk (*login*) seluruh pengguna sistem ERP.</p>
+                    <p className="text-sm text-muted-foreground mt-0.5">
+                        Kontrol akun login dan hak akses pengguna sistem ERP ({users.length} akun)
+                    </p>
                 </div>
-                <Dialog open={isTambahOpen} onOpenChange={setIsTambahOpen}>
+                <Dialog open={isTambahOpen} onOpenChange={(v) => !isSubmitting && setIsTambahOpen(v)}>
                     <DialogTrigger asChild>
-                        <Button className="w-full sm:w-auto">
+                        <Button size="sm" className="w-full sm:w-auto">
                             <Plus className="mr-2 h-4 w-4" /> Akun Baru
                         </Button>
                     </DialogTrigger>
@@ -90,15 +104,15 @@ export function ManageAkunClient({ usersList, currentUserId }: { usersList: User
                             <DialogTitle>Buat Kredensial Akses Baru</DialogTitle>
                         </DialogHeader>
                         <form action={handleTambah} className="space-y-4">
-                            <div className="space-y-2">
-                                <Label>Email (Bisa Dummy Email)</Label>
-                                <Input name="email" type="email" placeholder="Contoh: kasir3@yuniari.local" required />
+                            <div className="space-y-1.5">
+                                <Label>Email</Label>
+                                <Input name="email" type="email" placeholder="Contoh: kasir@erp.yuniari.com" required />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <Label>Password Sementara</Label>
-                                <Input name="password" type="password" placeholder="Minimal 6 Karakter" required minLength={6} />
+                                <Input name="password" type="password" placeholder="Minimal 6 karakter" required minLength={6} />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <Label>Role Jabatan</Label>
                                 <Select name="role" defaultValue="Karyawan">
                                     <SelectTrigger>
@@ -106,111 +120,132 @@ export function ManageAkunClient({ usersList, currentUserId }: { usersList: User
                                     </SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="Karyawan">Karyawan (Akses Terbatas)</SelectItem>
-                                        <SelectItem value="Chief">Chief (Manajer Cabang)</SelectItem>
+                                        <SelectItem value="Chief">Chief (Manajer)</SelectItem>
                                         <SelectItem value="Master">Master (Akses Penuh)</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
                             <Button type="submit" className="w-full" disabled={isSubmitting}>
-                                {isSubmitting ? "Memproses..." : "Buat Akun"}
+                                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                Buat Akun
                             </Button>
                         </form>
                     </DialogContent>
                 </Dialog>
             </div>
 
-            <div className="bg-white dark:bg-zinc-900 rounded-xl border overflow-hidden">
-                <Table>
-                    <TableHeader className="bg-zinc-50 dark:bg-zinc-800/50">
-                        <TableRow>
-                            <TableHead>Email Login</TableHead>
-                            <TableHead>Wewenang / Role</TableHead>
-                            <TableHead>Terakhir Aktif</TableHead>
-                            <TableHead className="text-right">Aksi Password & Limit</TableHead>
-                        </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                        {usersList.length === 0 ? (
-                            <TableRow>
-                                <TableCell colSpan={4} className="text-center h-24 text-muted-foreground">
-                                    Tidak ada data pengguna ditemukan.
-                                </TableCell>
-                            </TableRow>
-                        ) : (
-                            usersList.map((u) => (
-                                <TableRow key={u.id}>
-                                    <TableCell className="font-medium">
-                                        {u.email}
-                                        {u.id === currentUserId && (
-                                            <Badge variant="outline" className="ml-2 text-[10px] bg-emerald-50 text-emerald-600 border-emerald-200">Anda Saat Ini</Badge>
-                                        )}
-                                    </TableCell>
-                                    <TableCell>
-                                        <Badge variant={u.role === "Master" ? "default" : u.role === "Chief" ? "secondary" : "outline"}
-                                            className={u.role === "Master" ? "bg-red-500 hover:bg-red-600" : ""}
-                                        >
-                                            {u.role}
-                                        </Badge>
-                                    </TableCell>
-                                    <TableCell className="text-muted-foreground text-sm">
-                                        {u.last_sign_in_at
-                                            ? new Date(u.last_sign_in_at).toLocaleDateString("id-ID", { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-                                            : "Belum Pernah Login"}
-                                    </TableCell>
-                                    <TableCell className="text-right">
-                                        <div className="flex justify-end gap-2">
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-8 gap-1.5"
-                                                onClick={() => {
-                                                    setSelectedUserId(u.id);
-                                                    setIsResetOpen(true);
-                                                }}
-                                            >
-                                                <KeyRound className="h-3.5 w-3.5" />
-                                                <span className="hidden sm:inline">Reset Pass</span>
-                                            </Button>
-
-                                            <Button
-                                                variant="destructive"
-                                                size="icon"
-                                                className="h-8 w-8"
-                                                disabled={u.id === currentUserId || isSubmitting}
-                                                onClick={() => handleDelete(u.id)}
-                                            >
-                                                <Trash2 className="h-4 w-4" />
-                                            </Button>
-                                        </div>
-                                    </TableCell>
+            <Card className="border border-border shadow-none overflow-hidden">
+                <CardContent className="p-0">
+                    <div className="overflow-x-auto">
+                        <Table>
+                            <TableHeader>
+                                <TableRow className="bg-muted/50 hover:bg-muted/50">
+                                    <TableHead>Email Login</TableHead>
+                                    <TableHead>Role</TableHead>
+                                    <TableHead>Terakhir Aktif</TableHead>
+                                    <TableHead className="text-right">Aksi</TableHead>
                                 </TableRow>
-                            ))
-                        )}
-                    </TableBody>
-                </Table>
-            </div>
+                            </TableHeader>
+                            <TableBody>
+                                {users.length === 0 ? (
+                                    <TableRow>
+                                        <TableCell colSpan={4} className="text-center py-10 text-muted-foreground">
+                                            Tidak ada data pengguna ditemukan.
+                                        </TableCell>
+                                    </TableRow>
+                                ) : (
+                                    users.map((u) => (
+                                        <TableRow key={u.id} className="hover:bg-muted/30">
+                                            <TableCell className="font-medium text-sm">
+                                                {u.email}
+                                                {u.id === currentUserId && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className="ml-2 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400"
+                                                    >
+                                                        Anda
+                                                    </Badge>
+                                                )}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Badge
+                                                    variant="outline"
+                                                    className={
+                                                        u.role === "Master"
+                                                            ? "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-400"
+                                                            : u.role === "Chief"
+                                                            ? "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-400"
+                                                            : "bg-muted text-foreground"
+                                                    }
+                                                >
+                                                    {u.role}
+                                                </Badge>
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground text-sm whitespace-nowrap">
+                                                {u.last_sign_in_at
+                                                    ? new Date(u.last_sign_in_at).toLocaleDateString("id-ID", {
+                                                          month: "short",
+                                                          day: "numeric",
+                                                          hour: "2-digit",
+                                                          minute: "2-digit",
+                                                      })
+                                                    : "Belum Pernah Login"}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <div className="flex justify-end gap-1.5">
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        className="h-8 gap-1.5"
+                                                        onClick={() => {
+                                                            setSelectedUserId(u.id);
+                                                            setIsResetOpen(true);
+                                                        }}
+                                                    >
+                                                        <KeyRound className="h-3.5 w-3.5" />
+                                                        <span className="hidden sm:inline">Reset Pass</span>
+                                                    </Button>
 
-            {/* Modal Reset Password */}
-            <Dialog open={isResetOpen} onOpenChange={setIsResetOpen}>
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                                        disabled={u.id === currentUserId || isSubmitting}
+                                                        onClick={() => handleDelete(u.id)}
+                                                    >
+                                                        <Trash2 className="h-4 w-4" />
+                                                    </Button>
+                                                </div>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))
+                                )}
+                            </TableBody>
+                        </Table>
+                    </div>
+                </CardContent>
+            </Card>
+
+            <Dialog open={isResetOpen} onOpenChange={(v) => !isSubmitting && setIsResetOpen(v)}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Reset Kata Sandi</DialogTitle>
                     </DialogHeader>
-                    <div className="bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 p-3 rounded-md text-xs mb-4 border border-amber-200 dark:border-amber-900 border-dashed">
-                        Tindakan ini akan menimpa password pengguna secara paksa tanpa verifikasi email lama. Peringatkan pengguna untuk mengingat password baru yang Anda buat ini.
+                    <div className="bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 p-3 rounded-lg text-xs border border-amber-200 dark:border-amber-900">
+                        Password pengguna akan langsung diganti tanpa verifikasi email lama. Pastikan pengguna mengetahui password barunya.
                     </div>
                     <form action={handleReset} className="space-y-4">
-                        <div className="space-y-2">
-                            <Label>Ketik Password Baru</Label>
-                            <Input name="password" type="text" placeholder="Masukkan password kuat" required minLength={6} />
+                        <div className="space-y-1.5">
+                            <Label>Password Baru</Label>
+                            <Input name="password" type="text" placeholder="Minimal 6 karakter" required minLength={6} />
                         </div>
-                        <Button type="submit" variant="default" className="w-full" disabled={isSubmitting}>
-                            {isSubmitting ? "Mengganti..." : "Ganti Kata Sandi SEKARANG!"}
+                        <Button type="submit" className="w-full" disabled={isSubmitting}>
+                            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            Ganti Kata Sandi
                         </Button>
                     </form>
                 </DialogContent>
             </Dialog>
-
         </div>
     );
 }

@@ -16,7 +16,7 @@ export default function LoginPage() {
 
     async function handleSubmit(formData: FormData) {
         const emailStr = formData.get("email") as string;
-        if (emailStr) setUsername(emailStr.split('@')[0]);
+        if (emailStr) setUsername(emailStr.split("@")[0]);
         setLoading(true);
         setError("");
         const result = await login(formData);
@@ -28,50 +28,70 @@ export default function LoginPage() {
 
     if (loading && !error) {
         return (
-            <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-zinc-50 dark:bg-zinc-950">
-                <Loader2 className="h-12 w-12 animate-spin text-emerald-600 mb-6" />
-                <h2 className="text-3xl font-bold animate-pulse text-zinc-900 dark:text-zinc-50">
-                    Selamat Datang, {username}!
-                </h2>
-                <p className="text-muted-foreground mt-2 font-medium">Memuat sistem ERP...</p>
+            <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background">
+                <Loader2 className="h-10 w-10 animate-spin text-primary mb-4" />
+                <h2 className="text-2xl font-bold text-foreground">Selamat Datang, {username}!</h2>
+                <p className="text-sm text-muted-foreground mt-1">Memuat sistem ERP...</p>
             </div>
         );
     }
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-zinc-50 via-zinc-100 to-zinc-200 dark:from-zinc-950 dark:via-zinc-900 dark:to-zinc-800 p-4">
-            <div className="w-full max-w-md">
-                <div className="flex items-center justify-center gap-3 mb-8">
-                    <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-white overflow-hidden">
-                        <Image src="/favicon.png" alt="Herbal Yuniari Logo" width={100} height={100} className="h-full w-full object-cover" />
+        <div className="min-h-screen flex items-center justify-center bg-background p-4">
+            <div className="w-full max-w-sm space-y-6">
+                <div className="flex flex-col items-center text-center gap-3">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-card border border-border shadow-xs overflow-hidden">
+                        <Image
+                            src="/favicon.png"
+                            alt="Herbal Yuniari Logo"
+                            width={80}
+                            height={80}
+                            className="h-full w-full object-cover"
+                        />
                     </div>
                     <div>
-                        <h1 className="text-2xl font-bold tracking-tight">ERP Yuniari</h1>
-                        <p className="text-sm text-muted-foreground">Mini ERP System</p>
+                        <h1 className="text-2xl font-bold tracking-tight text-foreground">ERP Yuniari</h1>
+                        <p className="text-sm text-muted-foreground">Herbal Business Suite</p>
                     </div>
                 </div>
 
-                <Card className="shadow-xl border-0 shadow-zinc-200/50 dark:shadow-zinc-900/50">
+                <Card className="border border-border shadow-xs">
                     <CardHeader className="text-center pb-4">
-                        <CardTitle className="text-xl">Masuk</CardTitle>
-                        <CardDescription>Masukkan email dan password Anda</CardDescription>
+                        <CardTitle className="text-lg">Masuk ke Sistem</CardTitle>
+                        <CardDescription className="text-xs">
+                            Masukkan email atau username beserta kata sandi Anda
+                        </CardDescription>
                     </CardHeader>
                     <CardContent>
                         <form action={handleSubmit} className="space-y-4">
                             {error && (
-                                <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+                                <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive font-medium">
                                     {error}
                                 </div>
                             )}
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <Label htmlFor="email">Email / Username</Label>
-                                <Input id="email" name="email" type="text" placeholder="nama@email.com atau username" required />
+                                <Input
+                                    id="email"
+                                    name="email"
+                                    type="text"
+                                    placeholder="nama@email.com atau username"
+                                    autoComplete="username"
+                                    required
+                                />
                             </div>
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <Label htmlFor="password">Password</Label>
-                                <Input id="password" name="password" type="password" placeholder="••••••••" required />
+                                <Input
+                                    id="password"
+                                    name="password"
+                                    type="password"
+                                    placeholder="••••••••"
+                                    autoComplete="current-password"
+                                    required
+                                />
                             </div>
-                            <Button type="submit" className="w-full" disabled={loading}>
+                            <Button type="submit" className="w-full h-10 font-semibold" disabled={loading}>
                                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                                 Masuk
                             </Button>

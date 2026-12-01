@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { createTransaksiB2B } from "@/actions/data";
 import { formatRupiah, METODE_PEMBAYARAN } from "@/lib/format";
 import type { Produk, Mitra, CartItem } from "@/lib/types";
@@ -9,37 +9,51 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Plus, Minus, Search, ShoppingCart, Trash2, Receipt, Package, Truck } from "lucide-react";
+import { Separator } from "@/components/ui/separator";
+import { Plus, Minus, Search, ShoppingCart, Trash2, Receipt, Package, Truck, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 
-export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], mitraList: Mitra[] }) {
-    const router = useRouter();
+export function PosB2BClient({
+    produkList: initialProduk,
+    mitraList,
+}: {
+    produkList: Produk[];
+    mitraList: Mitra[];
+}) {
+    const [produkList, setProdukList] = useState<Produk[]>(initialProduk);
+    const [prevInitial, setPrevInitial] = useState(initialProduk);
+    if (initialProduk !== prevInitial) {
+        setPrevInitial(initialProduk);
+        setProdukList(initialProduk);
+    }
     const [search, setSearch] = useState("");
     const [cart, setCart] = useState<CartItem[]>([]);
 
-    // B2B specific states
     const [mitraId, setMitraId] = useState<string>("");
     const [diskonNominal, setDiskonNominal] = useState(0);
     const [ongkir, setOngkir] = useState(0);
     const [jumlahDibayar, setJumlahDibayar] = useState(0);
     const [statusPengiriman, setStatusPengiriman] = useState("Diproses");
     const [jatuhTempo, setJatuhTempo] = useState<string>("");
-
     const [metodePembayaran, setMetodePembayaran] = useState("Transfer");
     const [catatan, setCatatan] = useState("");
     const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [successTrx, setSuccessTrx] = useState("");
 
-    const filteredProduk = produkList.filter((p) =>
-        p.nama.toLowerCase().includes(search.toLowerCase()) ||
-        (p.deskripsi && p.deskripsi.toLowerCase().includes(search.toLowerCase()))
-    );
+    const filteredProduk = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        return produkList.filter(
+            (p) =>
+                !q ||
+                p.nama.toLowerCase().includes(q) ||
+                (p.deskripsi && p.deskripsi.toLowerCase().includes(q))
+        );
+    }, [produkList, search]);
 
     const subtotal = cart.reduce((sum, item) => sum + item.subtotal, 0);
-    const totalTagihan = subtotal + ongkir - diskonNominal;
+    const totalTagihan = Math.max(0, subtotal + ongkir - diskonNominal);
 
     function addToCart(produk: Produk) {
         if (produk.stok <= 0) {
@@ -60,28 +74,30 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
                         : item
                 );
             }
-            return [...prev, { produk_id: produk.id, nama: produk.nama, harga: produk.harga, jumlah: 1, subtotal: produk.harga }];
+            return [
+                ...prev,
+                { produk_id: produk.id, nama: produk.nama, harga: produk.harga, jumlah: 1, subtotal: produk.harga },
+            ];
         });
     }
 
     function updateQuantity(id: string, delta: number) {
-        setCart((prev) => {
-            return prev.map((item) => {
-                if (item.produk_id === id) {
+        setCart((prev) =>
+            prev
+                .map((item) => {
+                    if (item.produk_id !== id) return item;
                     const newQty = item.jumlah + delta;
                     if (newQty <= 0) return { ...item, jumlah: 0 };
 
-                    const p = produkList.find(x => x.id === id);
+                    const p = produkList.find((x) => x.id === id);
                     if (p && newQty > p.stok) {
-                        toast.error("Melebihi stok");
+                        toast.error("Melebihi stok yang tersedia");
                         return item;
                     }
-
                     return { ...item, jumlah: newQty, subtotal: newQty * item.harga };
-                }
-                return item;
-            }).filter((item) => item.jumlah > 0);
-        });
+                })
+                .filter((item) => item.jumlah > 0)
+        );
     }
 
     function clearCart() {
@@ -94,14 +110,14 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
     }
 
     async function handleCheckout() {
-        if (cart.length === 0) return;
+        if (cart.length === 0 || isSubmitting) return;
         if (!mitraId) {
             toast.error("Pilih mitra/reseller terlebih dahulu!");
             return;
         }
 
         setIsSubmitting(true);
-
+        const purchasedMap = new Map(cart.map((c) => [c.produk_id, c.jumlah]));
         const payload = cart.map((c) => ({
             produk_id: c.produk_id,
             nama_produk: c.nama,
@@ -126,16 +142,23 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
 
         if (result.error) {
             toast.error(result.error);
-        } else {
-            toast.success("Invoice B2B Berhasil Dibuat");
-            setSuccessTrx(result.nomor || "INV-OK");
-            setCart([]);
-            setDiskonNominal(0);
-            setOngkir(0);
-            setJumlahDibayar(0);
-            setCatatan("");
-            router.refresh();
+            return;
         }
+
+        setProdukList((prev) =>
+            prev.map((p) => {
+                const qty = purchasedMap.get(p.id);
+                return qty ? { ...p, stok: Math.max(0, p.stok - qty) } : p;
+            })
+        );
+
+        toast.success("Invoice B2B berhasil dibuat");
+        setSuccessTrx(result.nomor || "INV-OK");
+        setCart([]);
+        setDiskonNominal(0);
+        setOngkir(0);
+        setJumlahDibayar(0);
+        setCatatan("");
     }
 
     function resetNewTransaction() {
@@ -144,96 +167,132 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
     }
 
     return (
-        <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-140px)] gap-4 lg:gap-6">
-            {/* KIRI - Katalog Produk */}
-            <div className="flex-1 flex flex-col h-full bg-white dark:bg-zinc-900 rounded-xl border shadow-sm">
-                <div className="p-4 border-b flex flex-col sm:flex-row gap-3 items-center justify-between">
-                    <div>
-                        <h2 className="font-semibold text-lg flex items-center gap-2">
-                            <Truck className="h-5 w-5" /> Katalog B2B
-                        </h2>
-                    </div>
+        <div className="flex flex-col lg:flex-row lg:h-[calc(100vh-110px)] gap-5">
+            {/* KIRI - Katalog B2B */}
+            <div className="flex-1 flex flex-col min-h-0 bg-card rounded-xl border border-border overflow-hidden">
+                <div className="p-4 border-b border-border flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+                    <h2 className="font-semibold text-base flex items-center gap-2">
+                        <Truck className="h-4 w-4 text-primary" /> Katalog B2B & Konsinyasi
+                    </h2>
                     <div className="relative w-full sm:w-64">
-                        <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                        <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
                         <Input
-                            placeholder="Cari produk konsinyasi..."
-                            className="pl-9 bg-zinc-50 dark:bg-zinc-800"
+                            placeholder="Cari produk..."
+                            className="pl-9 bg-background h-9"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                         />
+                        {search && (
+                            <button
+                                type="button"
+                                onClick={() => setSearch("")}
+                                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                            >
+                                <X className="h-4 w-4" />
+                            </button>
+                        )}
                     </div>
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-4">
                     {produkList.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center h-full text-muted-foreground space-y-4">
-                            <Package className="h-12 w-12 opacity-20" />
-                            <p>Belum ada produk untuk B2B.</p>
+                        <div className="flex flex-col items-center justify-center h-full py-12 text-muted-foreground space-y-2">
+                            <Package className="h-10 w-10 opacity-30" />
+                            <p className="text-sm">Belum ada produk untuk B2B.</p>
                         </div>
                     ) : (
-                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-20">
-                            {filteredProduk.map((p) => (
-                                <button
-                                    key={p.id}
-                                    onClick={() => addToCart(p)}
-                                    disabled={p.stok <= 0}
-                                    className="text-left flex flex-col relative overflow-hidden group border rounded-xl bg-card hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-all hover:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed h-36"
-                                >
-                                    <div className="p-4 flex-1 w-full">
-                                        <h3 className="font-medium text-sm line-clamp-2 pr-4">{p.nama}</h3>
-                                        <div className="absolute top-3 right-3">
-                                            {p.stok > 0 ? (
-                                                <Badge variant="outline" className="text-[10px] px-1.5 h-4 bg-emerald-50 text-emerald-600 dark:bg-emerald-950/30">
-                                                    {p.stok}
+                        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 pb-6">
+                            {filteredProduk.map((p) => {
+                                const inCart = cart.find((c) => c.produk_id === p.id);
+                                return (
+                                    <button
+                                        key={p.id}
+                                        type="button"
+                                        onClick={() => addToCart(p)}
+                                        disabled={p.stok <= 0}
+                                        className={`text-left flex flex-col justify-between relative overflow-hidden group border rounded-xl bg-card transition-all focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed min-h-[120px] ${
+                                            inCart
+                                                ? "border-primary ring-1 ring-primary/30 bg-accent/30"
+                                                : "border-border hover:border-primary/50 hover:bg-muted/30"
+                                        }`}
+                                    >
+                                        <div className="p-3.5 w-full">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <h3 className="font-medium text-sm leading-snug line-clamp-2 text-foreground">
+                                                    {p.nama}
+                                                </h3>
+                                                <Badge
+                                                    variant="outline"
+                                                    className={`text-[10px] px-1.5 h-4 shrink-0 tabular-nums ${
+                                                        p.stok > 5
+                                                            ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400"
+                                                            : p.stok > 0
+                                                            ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                            : "bg-rose-50 text-rose-700 border-rose-200"
+                                                    }`}
+                                                >
+                                                    {p.stok > 0 ? p.stok : "Habis"}
                                                 </Badge>
+                                            </div>
+                                        </div>
+                                        <div className="px-3.5 py-2 border-t border-border bg-muted/30 w-full flex justify-between items-center">
+                                            <span className="font-bold text-emerald-700 dark:text-emerald-400 text-sm tabular-nums">
+                                                {formatRupiah(p.harga)}
+                                            </span>
+                                            {inCart ? (
+                                                <Badge className="h-5 px-1.5 text-[10px] tabular-nums">{inCart.jumlah}x</Badge>
                                             ) : (
-                                                <Badge variant="secondary" className="text-[10px] px-1.5 h-4 bg-red-100 text-red-700">Habis</Badge>
+                                                <Plus className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary transition-colors" />
                                             )}
                                         </div>
-                                    </div>
-                                    <div className="px-4 py-2 border-t bg-zinc-50/50 dark:bg-zinc-950/50 w-full flex justify-between items-center">
-                                        <span className="font-bold text-emerald-600 text-sm">{formatRupiah(p.harga)}</span>
-                                        <Plus className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                    </div>
-                                </button>
-                            ))}
+                                    </button>
+                                );
+                            })}
                         </div>
                     )}
                 </div>
             </div>
 
-            {/* KANAN - Keranjang (Cart) B2B */}
-            <div className="w-full lg:w-[450px] flex flex-col h-full bg-white dark:bg-zinc-900 rounded-xl border shadow-lg xl:shadow-sm">
-                <div className="p-4 border-b flex flex-col gap-3 bg-zinc-50 dark:bg-zinc-900/50 rounded-t-xl">
+            {/* KANAN - Keranjang B2B */}
+            <div className="w-full lg:w-[410px] flex flex-col min-h-0 bg-card rounded-xl border border-border overflow-hidden">
+                <div className="p-4 border-b border-border flex flex-col gap-3 bg-muted/30">
                     <div className="flex items-center justify-between">
-                        <h2 className="font-bold text-lg flex items-center gap-2">
-                            <ShoppingCart className="h-5 w-5" />
+                        <h2 className="font-semibold text-base flex items-center gap-2">
+                            <ShoppingCart className="h-4 w-4 text-primary" />
                             Invoice B2B
-                            {cart.length > 0 && <Badge variant="secondary" className="ml-2 rounded-full px-2 h-5 text-xs bg-emerald-100 text-emerald-700">{cart.length}</Badge>}
+                            {cart.length > 0 && (
+                                <Badge variant="secondary" className="rounded-full px-2 h-5 text-xs tabular-nums">
+                                    {cart.reduce((s, i) => s + i.jumlah, 0)} item
+                                </Badge>
+                            )}
                         </h2>
                         {cart.length > 0 && (
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-red-100" onClick={clearCart}>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                onClick={clearCart}
+                            >
                                 <Trash2 className="h-4 w-4" />
                             </Button>
                         )}
                     </div>
 
-                    {/* Pilih Mitra */}
                     <div>
-                        <Label className="text-xs mb-1 block text-muted-foreground">Pilih Mitra / Reseller</Label>
+                        <Label className="text-xs mb-1.5 block text-muted-foreground">Mitra / Reseller</Label>
                         <Select value={mitraId} onValueChange={setMitraId}>
-                            <SelectTrigger className="h-10 border-emerald-500/30 w-full">
-                                <SelectValue placeholder="-- Pilih Mitra Konsinyasi --" />
+                            <SelectTrigger className="bg-card w-full">
+                                <SelectValue placeholder="Pilih Mitra Konsinyasi" />
                             </SelectTrigger>
                             <SelectContent>
                                 {mitraList.length === 0 ? (
-                                    <SelectItem value="none" disabled>Belum ada mitra</SelectItem>
+                                    <SelectItem value="none" disabled>
+                                        Belum ada mitra
+                                    </SelectItem>
                                 ) : (
-                                    mitraList.map(m => (
+                                    mitraList.map((m) => (
                                         <SelectItem key={m.id} value={m.id}>
-                                            <div className="flex items-center">
-                                                <span>{m.nama} <span className="text-xs text-muted-foreground opacity-70">({m.kategori})</span></span>
-                                            </div>
+                                            {m.nama} ({m.kategori})
                                         </SelectItem>
                                     ))
                                 )}
@@ -242,28 +301,40 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
                     </div>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                <div className="flex-1 overflow-y-auto p-4">
                     {cart.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center h-full text-muted-foreground opacity-50">
-                            <Package className="h-16 w-16 mb-4" />
-                            <p>Keranjang B2B kosong</p>
-                            <p className="text-sm">Klik produk dari katalog</p>
+                        <div className="flex flex-col items-center justify-center h-full py-12 text-muted-foreground">
+                            <Package className="h-12 w-12 opacity-25 mb-3" />
+                            <p className="text-sm font-medium">Keranjang B2B kosong</p>
+                            <p className="text-xs mt-0.5">Klik produk dari katalog di sebelah kiri</p>
                         </div>
                     ) : (
-                        <div className="space-y-3 pb-4">
+                        <div className="divide-y divide-border">
                             {cart.map((item) => (
-                                <div key={item.produk_id} className="flex gap-3 justify-between items-center group">
-                                    <div className="flex-1">
-                                        <p className="font-medium text-sm line-clamp-1">{item.nama}</p>
-                                        <p className="text-emerald-600 font-semibold text-xs">{formatRupiah(item.harga)}</p>
+                                <div key={item.produk_id} className="py-3 first:pt-0 flex gap-3 justify-between items-center">
+                                    <div className="flex-1 min-w-0">
+                                        <p className="font-medium text-sm truncate">{item.nama}</p>
+                                        <p className="text-muted-foreground text-xs tabular-nums">{formatRupiah(item.harga)}</p>
                                     </div>
-                                    <div className="flex items-center gap-2 bg-zinc-100 dark:bg-zinc-800 rounded-lg p-1 border">
-                                        <button className="h-6 w-6 rounded-md hover:bg-white flex items-center justify-center" onClick={() => updateQuantity(item.produk_id, -1)}><Minus className="h-3 w-3" /></button>
-                                        <span className="w-6 text-center text-sm font-medium">{item.jumlah}</span>
-                                        <button className="h-6 w-6 rounded-md hover:bg-zinc-200 flex items-center justify-center" onClick={() => updateQuantity(item.produk_id, 1)}><Plus className="h-3 w-3" /></button>
+                                    <div className="flex items-center gap-1.5 bg-muted rounded-lg p-1 border border-border">
+                                        <button
+                                            type="button"
+                                            className="h-6 w-6 rounded hover:bg-card flex items-center justify-center"
+                                            onClick={() => updateQuantity(item.produk_id, -1)}
+                                        >
+                                            <Minus className="h-3 w-3" />
+                                        </button>
+                                        <span className="w-6 text-center text-xs font-semibold tabular-nums">{item.jumlah}</span>
+                                        <button
+                                            type="button"
+                                            className="h-6 w-6 rounded hover:bg-card flex items-center justify-center"
+                                            onClick={() => updateQuantity(item.produk_id, 1)}
+                                        >
+                                            <Plus className="h-3 w-3" />
+                                        </button>
                                     </div>
-                                    <div className="w-[85px] text-right">
-                                        <p className="font-bold text-sm tracking-tight">{formatRupiah(item.subtotal)}</p>
+                                    <div className="w-[82px] text-right">
+                                        <p className="font-semibold text-sm tabular-nums">{formatRupiah(item.subtotal)}</p>
                                     </div>
                                 </div>
                             ))}
@@ -271,89 +342,116 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
                     )}
                 </div>
 
-                {/* Total & Checkout */}
-                <div className="p-4 border-t bg-zinc-50 dark:bg-zinc-900/50 rounded-b-xl space-y-4 shadow-[0_-15px_30px_-15px_rgba(0,0,0,0.1)]">
-                    <div className="space-y-1.5 text-sm">
-                        <div className="flex justify-between text-muted-foreground">
-                            <span>Subtotal ({cart.length} item)</span>
-                            <span>{formatRupiah(subtotal)}</span>
-                        </div>
-                        <div className="flex justify-between font-bold text-lg pt-2 border-t border-dashed">
-                            <span>Total Item</span>
-                            <span className="text-emerald-600">{formatRupiah(subtotal)}</span>
-                        </div>
+                <div className="p-4 border-t border-border bg-muted/30 space-y-3">
+                    <div className="flex justify-between font-bold text-base">
+                        <span>Total Item</span>
+                        <span className="text-emerald-700 dark:text-emerald-400 tabular-nums">
+                            {formatRupiah(subtotal)}
+                        </span>
                     </div>
 
                     <Button
-                        className="w-full h-12 text-md font-bold disabled:opacity-50"
+                        className="w-full h-11 font-semibold"
                         disabled={cart.length === 0 || !mitraId}
                         onClick={() => setIsCheckoutOpen(true)}
                     >
-                        PROSES INVOICE
+                        Proses Invoice B2B
                     </Button>
                 </div>
             </div>
 
             {/* Checkout Modal B2B */}
-            <Dialog open={isCheckoutOpen} onOpenChange={(v) => { if (!isSubmitting) setIsCheckoutOpen(v); }}>
+            <Dialog open={isCheckoutOpen} onOpenChange={(v) => !isSubmitting && setIsCheckoutOpen(v)}>
                 <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
                     {!successTrx ? (
                         <>
                             <DialogHeader>
-                                <DialogTitle className="text-center text-xl">Buat Invoice B2B & Konsinyasi</DialogTitle>
+                                <DialogTitle className="text-center">Buat Invoice B2B</DialogTitle>
                             </DialogHeader>
 
-                            <div className="bg-zinc-50 dark:bg-zinc-900 rounded-xl p-4 flex flex-col items-center justify-center mb-2 border">
-                                <span className="text-muted-foreground text-sm font-medium mb-1">TOTAL TAGIHAN</span>
-                                <span className="text-3xl font-bold tracking-tighter text-emerald-600">{formatRupiah(totalTagihan)}</span>
-                                <span className="text-xs text-muted-foreground mt-1 text-center">
-                                    {(totalTagihan - jumlahDibayar) > 0
+                            <div className="bg-muted/50 rounded-xl p-4 flex flex-col items-center justify-center border border-border">
+                                <span className="text-muted-foreground text-xs font-semibold uppercase tracking-wider">
+                                    Total Tagihan
+                                </span>
+                                <span className="text-3xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums mt-1">
+                                    {formatRupiah(totalTagihan)}
+                                </span>
+                                <span className="text-xs text-muted-foreground mt-1">
+                                    {totalTagihan - jumlahDibayar > 0
                                         ? `Sisa Tagihan: ${formatRupiah(totalTagihan - jumlahDibayar)}`
                                         : "Lunas / Tidak Ada Sisa Tagihan"}
                                 </span>
                             </div>
 
                             <div className="space-y-4">
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-none">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs">Diskon Spesial (Rp)</Label>
-                                        <Input type="number" value={diskonNominal} onChange={(e) => setDiskonNominal(Number(e.target.value) || 0)} placeholder="0" />
+                                        <Label className="text-xs">Diskon (Rp)</Label>
+                                        <Input
+                                            type="number"
+                                            value={diskonNominal}
+                                            onChange={(e) => setDiskonNominal(Number(e.target.value) || 0)}
+                                            placeholder="0"
+                                        />
                                     </div>
                                     <div className="space-y-1.5">
                                         <Label className="text-xs">Ongkir (Rp)</Label>
-                                        <Input type="number" value={ongkir} onChange={(e) => setOngkir(Number(e.target.value) || 0)} placeholder="0" />
+                                        <Input
+                                            type="number"
+                                            value={ongkir}
+                                            onChange={(e) => setOngkir(Number(e.target.value) || 0)}
+                                            placeholder="0"
+                                        />
                                     </div>
                                 </div>
 
                                 <Separator />
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-none">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs text-emerald-600">Terbayar / DP Saat Ini (Rp)</Label>
-                                        <Input type="number" value={jumlahDibayar} onChange={(e) => setJumlahDibayar(Number(e.target.value) || 0)} placeholder="Biarkan 0 bila kasbon" className="border-emerald-500/50 font-bold focus-visible:ring-emerald-500" />
+                                        <Label className="text-xs text-emerald-700 dark:text-emerald-400">
+                                            Terbayar / DP (Rp)
+                                        </Label>
+                                        <Input
+                                            type="number"
+                                            value={jumlahDibayar}
+                                            onChange={(e) => setJumlahDibayar(Number(e.target.value) || 0)}
+                                            placeholder="0 bila tempo"
+                                            className="font-semibold"
+                                        />
                                     </div>
                                     <div className="space-y-1.5">
                                         <Label className="text-xs">Metode</Label>
                                         <Select value={metodePembayaran} onValueChange={setMetodePembayaran}>
-                                            <SelectTrigger><SelectValue /></SelectTrigger>
-                                            <SelectContent>{METODE_PEMBAYARAN.map(m => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+                                            <SelectTrigger>
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {METODE_PEMBAYARAN.map((m) => (
+                                                    <SelectItem key={m} value={m}>
+                                                        {m}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
                                         </Select>
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-none">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                     <div className="space-y-1.5">
-                                        <Label className="text-xs">Jatuh Tempo (Wajib utk DP/Kasbon)</Label>
+                                        <Label className="text-xs">Jatuh Tempo</Label>
                                         <Input type="date" value={jatuhTempo} onChange={(e) => setJatuhTempo(e.target.value)} />
                                     </div>
                                     <div className="space-y-1.5">
                                         <Label className="text-xs">Status Pengiriman</Label>
                                         <Select value={statusPengiriman} onValueChange={setStatusPengiriman}>
-                                            <SelectTrigger><SelectValue /></SelectTrigger>
+                                            <SelectTrigger>
+                                                <SelectValue />
+                                            </SelectTrigger>
                                             <SelectContent>
                                                 <SelectItem value="Diproses">Diproses (Gudang)</SelectItem>
                                                 <SelectItem value="Dikirim">Dikirim ke Kurir</SelectItem>
-                                                <SelectItem value="Selesai">Bawa Langsung Selesai</SelectItem>
+                                                <SelectItem value="Selesai">Selesai / Bawa Langsung</SelectItem>
                                             </SelectContent>
                                         </Select>
                                     </div>
@@ -361,32 +459,42 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
 
                                 <div className="space-y-1.5">
                                     <Label className="text-xs">Catatan Internal</Label>
-                                    <Input value={catatan} onChange={(e) => setCatatan(e.target.value)} placeholder="Misal: Titip jual 2 minggu..." />
+                                    <Input
+                                        value={catatan}
+                                        onChange={(e) => setCatatan(e.target.value)}
+                                        placeholder="Misal: Titip jual 2 minggu..."
+                                    />
                                 </div>
                             </div>
 
-                            <Button onClick={handleCheckout} disabled={isSubmitting} className="w-full h-12 mt-4 font-bold text-md">
-                                {isSubmitting ? "MEMPROSES INVOICE..." : "BUAT INVOICE B2B"}
+                            <Button onClick={handleCheckout} disabled={isSubmitting} className="w-full h-11 mt-2 font-semibold">
+                                {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                Buat Invoice B2B
                             </Button>
                         </>
                     ) : (
-                        <div className="flex flex-col items-center justify-center py-8 space-y-6 text-center">
-                            <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center">
+                        <div className="flex flex-col items-center justify-center py-6 space-y-5 text-center">
+                            <div className="w-16 h-16 bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 rounded-full flex items-center justify-center">
                                 <Receipt className="w-8 h-8" />
                             </div>
                             <div>
-                                <h3 className="text-2xl font-bold tracking-tight text-emerald-600">INVOICE SUKSES!</h3>
-                                <p className="text-muted-foreground mt-1">Nomor: <span className="font-semibold text-zinc-900 dark:text-zinc-50">{successTrx}</span></p>
+                                <h3 className="text-xl font-bold">Invoice Berhasil Dibuat</h3>
+                                <p className="text-sm text-muted-foreground mt-1">
+                                    Nomor: <span className="font-mono font-semibold text-foreground">{successTrx}</span>
+                                </p>
                             </div>
 
-                            <div className="w-full space-y-3 pt-4 border-t border-dashed">
-                                <Button className="w-full h-12 bg-zinc-900 dark:bg-zinc-50" onClick={() => {
-                                    window.open(`/invoice/${successTrx}`, '_blank');
-                                    resetNewTransaction();
-                                }}>
+                            <div className="w-full space-y-2.5 pt-4 border-t border-border">
+                                <Button
+                                    className="w-full"
+                                    onClick={() => {
+                                        window.open(`/invoice/${successTrx}`, "_blank");
+                                        resetNewTransaction();
+                                    }}
+                                >
                                     <Receipt className="mr-2 h-4 w-4" /> Cetak Invoice A4
                                 </Button>
-                                <Button variant="outline" className="w-full h-12" onClick={resetNewTransaction}>
+                                <Button variant="outline" className="w-full" onClick={resetNewTransaction}>
                                     Transaksi Baru B2B
                                 </Button>
                             </div>
@@ -397,5 +505,3 @@ export function PosB2BClient({ produkList, mitraList }: { produkList: Produk[], 
         </div>
     );
 }
-
-const Separator = () => <div className="w-full h-px bg-border" />;

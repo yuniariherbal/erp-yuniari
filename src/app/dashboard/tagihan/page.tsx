@@ -1,6 +1,6 @@
 import { getTransaksiB2B, getMitra } from "@/actions/data";
 import { TagihanClient } from "./client";
-import { createClient } from "@/lib/supabase/server";
+import { getCurrentUser } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 
 export default async function TagihanPage({
@@ -8,16 +8,19 @@ export default async function TagihanPage({
 }: {
     searchParams: Promise<{ mitraId?: string }>;
 }) {
-    const supabase = await createClient();
-    const { data: user } = await supabase.auth.getUser();
+    const [user, { mitraId }] = await Promise.all([
+        getCurrentUser(),
+        searchParams,
+    ]);
 
-    if (user.user?.user_metadata?.role === "Karyawan") {
+    if (user?.user_metadata?.role === "Karyawan") {
         redirect("/dashboard/pos");
     }
 
-    const { mitraId } = await searchParams;
-    const data = await getTransaksiB2B(mitraId);
-    const mitraList = await getMitra();
+    const [data, mitraList] = await Promise.all([
+        getTransaksiB2B(mitraId),
+        getMitra(),
+    ]);
 
     return <TagihanClient data={data || []} mitraList={mitraList || []} initialMitraId={mitraId} />;
 }
