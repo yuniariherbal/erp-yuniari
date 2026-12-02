@@ -2,6 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function proxy(request: NextRequest) {
+    const pathname = request.nextUrl.pathname;
+
+    // Fast-path public routes (short URL redirects & public mitra form) without hitting Supabase Auth
+    if (
+        pathname.startsWith("/s/") ||
+        pathname === "/s" ||
+        pathname.startsWith("/form-mitra")
+    ) {
+        return NextResponse.next({ request });
+    }
+
     let supabaseResponse = NextResponse.next({
         request,
     });
@@ -36,10 +47,9 @@ export async function proxy(request: NextRequest) {
     // If user is not signed in and trying to access dashboard, redirect to login
     if (
         !user &&
-        !request.nextUrl.pathname.startsWith("/login") &&
-        !request.nextUrl.pathname.startsWith("/register") &&
-        !request.nextUrl.pathname.startsWith("/form-mitra") &&
-        request.nextUrl.pathname !== "/"
+        !pathname.startsWith("/login") &&
+        !pathname.startsWith("/register") &&
+        pathname !== "/"
     ) {
         const url = request.nextUrl.clone();
         url.pathname = "/login";
@@ -49,9 +59,9 @@ export async function proxy(request: NextRequest) {
     // If user IS signed in and goes to login/register, redirect to dashboard
     if (
         user &&
-        (request.nextUrl.pathname.startsWith("/login") ||
-            request.nextUrl.pathname.startsWith("/register") ||
-            request.nextUrl.pathname === "/")
+        (pathname.startsWith("/login") ||
+            pathname.startsWith("/register") ||
+            pathname === "/")
     ) {
         const url = request.nextUrl.clone();
         url.pathname = "/dashboard";

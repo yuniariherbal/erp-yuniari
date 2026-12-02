@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { createClient as createSupabaseClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
@@ -34,22 +35,21 @@ export const getCurrentUser = cache(async () => {
     return user;
 });
 
+let adminClientSingleton: SupabaseClient | null = null;
+
 // Client khusus Admin Bypass (TIDAK BOLEH dipakai sembarangan)
 export async function createAdminClient() {
-    // Tidak memakai auth token dari browser/cookies pengguna saat ini, 
-    // karena ini adalah hak dewa / bypass.
-    return createServerClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.SUPABASE_SERVICE_ROLE_KEY!,
-        {
-            cookies: {
-                getAll() {
-                    return [];
+    if (!adminClientSingleton) {
+        adminClientSingleton = createSupabaseClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL!,
+            process.env.SUPABASE_SERVICE_ROLE_KEY!,
+            {
+                auth: {
+                    autoRefreshToken: false,
+                    persistSession: false,
                 },
-                setAll() {
-                    // Do nothing for admin client
-                },
-            },
-        }
-    );
+            }
+        );
+    }
+    return adminClientSingleton;
 }

@@ -2,6 +2,16 @@
 
 import { createClient, createAdminClient, getCurrentUser } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import type {
+    Kategori,
+    Pendapatan,
+    Pengeluaran,
+    Karyawan,
+    Penggajian,
+    Produk,
+    Mitra,
+    TransaksiB2B,
+} from "@/lib/types";
 
 function cleanOptionalId(val: FormDataEntryValue | null): string | null {
     if (typeof val !== "string") return null;
@@ -10,14 +20,24 @@ function cleanOptionalId(val: FormDataEntryValue | null): string | null {
     return trimmed;
 }
 
+// Explicit column projections to avoid over-fetching unused fields
+const KATEGORI_COLS = "id, nama, tipe, deskripsi, created_at";
+const PENDAPATAN_COLS = `id, tanggal, kategori_id, deskripsi, jumlah, metode_pembayaran, catatan, user_id, created_at, kategori(${KATEGORI_COLS})`;
+const PENGELUARAN_COLS = `id, tanggal, kategori_id, deskripsi, jumlah, metode_pembayaran, catatan, user_id, created_at, kategori(${KATEGORI_COLS})`;
+const KARYAWAN_COLS = "id, nama, email, telepon, posisi, gaji_pokok, tanggal_bergabung, status, created_at";
+const PENGGAJIAN_COLS = `id, karyawan_id, periode_bulan, periode_tahun, gaji_pokok, tunjangan, potongan, bonus, total_gaji, status, tanggal_bayar, catatan, user_id, created_at, karyawan(${KARYAWAN_COLS})`;
+const PRODUK_COLS = `id, nama, deskripsi, harga, stok, satuan, kategori_id, is_active, created_at, kategori(${KATEGORI_COLS})`;
+const MITRA_COLS = "id, nama, kategori, tanggal_lahir, sosial_media, email, kontak_wa, alamat, created_at, updated_at";
+const TRANSAKSI_B2B_COLS = `id, nomor_transaksi, mitra_id, tanggal, total, diskon, ongkir, total_tagihan, jumlah_dibayar, sisa_tagihan, status_pembayaran, status_pengiriman, jatuh_tempo, metode_pembayaran, catatan, nominal_retur, user_id, created_at, updated_at, mitra(${MITRA_COLS})`;
+
 // ========== KATEGORI ==========
 export async function getKategori(tipe?: "pendapatan" | "pengeluaran" | "produk") {
     const supabase = await createClient();
-    let query = supabase.from("kategori").select("*").order("nama");
+    let query = supabase.from("kategori").select(KATEGORI_COLS).order("nama");
     if (tipe) query = query.eq("tipe", tipe);
     const { data, error } = await query;
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as Kategori[];
 }
 
 export async function upsertKategori(formData: FormData) {
@@ -56,12 +76,13 @@ export async function deleteKategori(id: string) {
 }
 
 // ========== PENDAPATAN ==========
-export async function getPendapatan(bulan?: number, tahun?: number) {
+export async function getPendapatan(bulan?: number, tahun?: number, limit = 500) {
     const supabase = await createClient();
     let query = supabase
         .from("pendapatan")
-        .select("*, kategori(*)")
-        .order("tanggal", { ascending: false });
+        .select(PENDAPATAN_COLS)
+        .order("tanggal", { ascending: false })
+        .order("created_at", { ascending: false });
 
     if (bulan && tahun) {
         const start = `${tahun}-${String(bulan).padStart(2, "0")}-01`;
@@ -71,9 +92,9 @@ export async function getPendapatan(bulan?: number, tahun?: number) {
         query = query.gte("tanggal", start).lt("tanggal", end);
     }
 
-    const { data, error } = await query;
+    const { data, error } = await query.limit(limit);
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as Pendapatan[];
 }
 
 export async function upsertPendapatan(formData: FormData) {
@@ -116,12 +137,13 @@ export async function deletePendapatan(id: string) {
 }
 
 // ========== PENGELUARAN ==========
-export async function getPengeluaran(bulan?: number, tahun?: number) {
+export async function getPengeluaran(bulan?: number, tahun?: number, limit = 500) {
     const supabase = await createClient();
     let query = supabase
         .from("pengeluaran")
-        .select("*, kategori(*)")
-        .order("tanggal", { ascending: false });
+        .select(PENGELUARAN_COLS)
+        .order("tanggal", { ascending: false })
+        .order("created_at", { ascending: false });
 
     if (bulan && tahun) {
         const start = `${tahun}-${String(bulan).padStart(2, "0")}-01`;
@@ -131,9 +153,9 @@ export async function getPengeluaran(bulan?: number, tahun?: number) {
         query = query.gte("tanggal", start).lt("tanggal", end);
     }
 
-    const { data, error } = await query;
+    const { data, error } = await query.limit(limit);
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as Pengeluaran[];
 }
 
 export async function upsertPengeluaran(formData: FormData) {
@@ -180,10 +202,10 @@ export async function getKaryawan() {
     const supabase = await createClient();
     const { data, error } = await supabase
         .from("karyawan")
-        .select("*")
+        .select(KARYAWAN_COLS)
         .order("nama");
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as Karyawan[];
 }
 
 export async function upsertKaryawan(formData: FormData) {
@@ -222,19 +244,19 @@ export async function deleteKaryawan(id: string) {
 }
 
 // ========== PENGGAJIAN ==========
-export async function getPenggajian(bulan?: number, tahun?: number) {
+export async function getPenggajian(bulan?: number, tahun?: number, limit = 500) {
     const supabase = await createClient();
     let query = supabase
         .from("penggajian")
-        .select("*, karyawan(*)")
+        .select(PENGGAJIAN_COLS)
         .order("created_at", { ascending: false });
 
     if (bulan) query = query.eq("periode_bulan", bulan);
     if (tahun) query = query.eq("periode_tahun", tahun);
 
-    const { data, error } = await query;
+    const { data, error } = await query.limit(limit);
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as Penggajian[];
 }
 
 export async function upsertPenggajian(formData: FormData) {
@@ -320,7 +342,7 @@ export async function getProduk(categoryId?: string) {
     const supabase = await createClient();
     let query = supabase
         .from("produk")
-        .select("*, kategori(*)")
+        .select(PRODUK_COLS)
         .eq("is_active", true)
         .order("nama");
 
@@ -330,7 +352,7 @@ export async function getProduk(categoryId?: string) {
 
     const { data, error } = await query;
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as Produk[];
 }
 
 export async function upsertProduk(formData: FormData) {
@@ -419,11 +441,8 @@ export async function createTransaksi(
     }));
 
     // Insert details, decrement stock for all items, and record pendapatan in parallel
-    const [detailRes] = await Promise.all([
+    const results = await Promise.all([
         supabase.from("transaksi_detail").insert(details),
-        ...items.map((item) =>
-            supabase.rpc("decrement_stok", { p_id: item.produk_id, p_jumlah: item.jumlah })
-        ),
         supabase.from("pendapatan").insert({
             tanggal: new Date().toISOString().split("T")[0],
             deskripsi: `Transaksi POS ${nomor}`,
@@ -432,9 +451,13 @@ export async function createTransaksi(
             catatan: `${items.length} item`,
             user_id: user.id,
         }),
+        ...items.map((item) =>
+            supabase.rpc("decrement_stok", { p_id: item.produk_id, p_jumlah: item.jumlah })
+        ),
     ]);
 
-    if (detailRes.error) return { error: detailRes.error.message };
+    const firstError = results.find((r) => r.error)?.error;
+    if (firstError) return { error: firstError.message };
 
     revalidatePath("/dashboard/pos");
     revalidatePath("/dashboard/produk");
@@ -463,24 +486,28 @@ export async function getDashboardStats(userId?: string) {
         .from("pendapatan")
         .select("jumlah, tanggal")
         .gte("tanggal", sixMonthsAgoS)
-        .lt("tanggal", endDate);
+        .lt("tanggal", endDate)
+        .limit(5000);
 
     let allKQuery = supabase
         .from("pengeluaran")
         .select("jumlah, tanggal")
         .gte("tanggal", sixMonthsAgoS)
-        .lt("tanggal", endDate);
+        .lt("tanggal", endDate)
+        .limit(5000);
 
     let recentPQuery = supabase
         .from("pendapatan")
         .select("id, jumlah, tanggal, deskripsi, metode_pembayaran")
         .order("tanggal", { ascending: false })
+        .order("created_at", { ascending: false })
         .limit(5);
 
     let recentKQuery = supabase
         .from("pengeluaran")
         .select("id, jumlah, tanggal, deskripsi, metode_pembayaran")
         .order("tanggal", { ascending: false })
+        .order("created_at", { ascending: false })
         .limit(5);
 
     if (userId) {
@@ -515,11 +542,11 @@ export async function getDashboardStats(userId?: string) {
 
     for (const r of pRows) {
         const key = r.tanggal.slice(0, 7);
-        pByMonth.set(key, (pByMonth.get(key) || 0) + r.jumlah);
+        pByMonth.set(key, (pByMonth.get(key) || 0) + Number(r.jumlah || 0));
     }
     for (const r of kRows) {
         const key = r.tanggal.slice(0, 7);
-        kByMonth.set(key, (kByMonth.get(key) || 0) + r.jumlah);
+        kByMonth.set(key, (kByMonth.get(key) || 0) + Number(r.jumlah || 0));
     }
 
     const totalPendapatan = pByMonth.get(currentMonthPrefix) || 0;
@@ -561,10 +588,10 @@ export async function getMitra() {
     const supabase = await createClient();
     const { data, error } = await supabase
         .from("mitra")
-        .select("*")
+        .select(MITRA_COLS)
         .order("nama", { ascending: true });
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as Mitra[];
 }
 
 export async function upsertMitra(formData: FormData) {
@@ -628,7 +655,7 @@ export async function getTransaksiB2B(mitraId?: string, limit = 100) {
     const supabase = await createClient();
     let query = supabase
         .from("transaksi_b2b")
-        .select("*, mitra(*)")
+        .select(TRANSAKSI_B2B_COLS)
         .order("tanggal", { ascending: false });
 
     if (mitraId) {
@@ -637,7 +664,7 @@ export async function getTransaksiB2B(mitraId?: string, limit = 100) {
 
     const { data, error } = await query.limit(limit);
     if (error) throw error;
-    return data;
+    return (data ?? []) as unknown as TransaksiB2B[];
 }
 
 export async function getTransaksiB2BById(idOrNomor: string) {
@@ -727,8 +754,9 @@ export async function createTransaksiB2B(
         );
     }
 
-    const [detailRes] = (await Promise.all(tasks)) as [{ error: { message: string } | null }];
-    if (detailRes?.error) return { error: detailRes.error.message };
+    const results = (await Promise.all(tasks)) as { error: { message: string } | null }[];
+    const firstError = results.find((r) => r?.error)?.error;
+    if (firstError) return { error: firstError.message };
 
     revalidatePath("/dashboard/tagihan");
     revalidatePath("/dashboard/pos-b2b");

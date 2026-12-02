@@ -239,6 +239,48 @@ INSERT INTO kategori (nama, tipe) VALUES
     ('Utilitas', 'pengeluaran'),
     ('Perlengkapan', 'pengeluaran'),
     ('Lainnya', 'pengeluaran')
+ON CONFLICT DO NOTHING;
+
+-- =============================================
+-- Short URL (URL Shortener)
+-- =============================================
+
+CREATE TABLE IF NOT EXISTS short_urls (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code VARCHAR(50) UNIQUE NOT NULL,
+    original_url TEXT NOT NULL,
+    title VARCHAR(200),
+    clicks INTEGER NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT true,
+    expires_at TIMESTAMPTZ,
+    last_clicked_at TIMESTAMPTZ,
+    user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE short_urls ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Full access for Master and Chief" ON short_urls;
+DROP POLICY IF EXISTS "Karyawan view short_urls" ON short_urls;
+
+CREATE POLICY "Full access for Master and Chief" ON short_urls
+    FOR ALL USING (auth.jwt() -> 'user_metadata' ->> 'role' IN ('Master', 'Chief'));
+
+CREATE POLICY "Karyawan view short_urls" ON short_urls
+    FOR SELECT USING (auth.jwt() -> 'user_metadata' ->> 'role' = 'Karyawan');
+
+-- Atomic click counter for short URLs
+CREATE OR REPLACE FUNCTION increment_short_url_clicks(p_code VARCHAR)
+RETURNS void AS $$
+BEGIN
+    UPDATE short_urls
+    SET clicks = clicks + 1,
+        last_clicked_at = NOW()
+    WHERE code = p_code;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
 -- =============================================
 -- Performance Optimization (Indexes)
 -- =============================================
@@ -259,13 +301,23 @@ CREATE INDEX IF NOT EXISTS idx_transaksi_b2b_detail_b2b_id ON transaksi_b2b_deta
 -- Finance
 CREATE INDEX IF NOT EXISTS idx_pendapatan_tanggal ON pendapatan(tanggal DESC);
 CREATE INDEX IF NOT EXISTS idx_pengeluaran_tanggal ON pengeluaran(tanggal DESC);
+CREATE INDEX IF NOT EXISTS idx_pendapatan_user_tanggal ON pendapatan(user_id, tanggal DESC);
+CREATE INDEX IF NOT EXISTS idx_pengeluaran_user_tanggal ON pengeluaran(user_id, tanggal DESC);
 CREATE INDEX IF NOT EXISTS idx_pendapatan_kategori ON pendapatan(kategori_id);
 CREATE INDEX IF NOT EXISTS idx_pengeluaran_kategori ON pengeluaran(kategori_id);
 
 -- HR
 CREATE INDEX IF NOT EXISTS idx_penggajian_karyawan ON penggajian(karyawan_id);
+CREATE INDEX IF NOT EXISTS idx_penggajian_status ON penggajian(status);
+CREATE INDEX IF NOT EXISTS idx_penggajian_periode ON penggajian(periode_tahun DESC, periode_bulan DESC);
 
--- Produk
+-- Mitra & Produk
+CREATE INDEX IF NOT EXISTS idx_mitra_nama ON mitra(nama);
 CREATE INDEX IF NOT EXISTS idx_produk_nama ON produk(nama);
 CREATE INDEX IF NOT EXISTS idx_produk_active ON produk(is_active);
+CREATE INDEX IF NOT EXISTS idx_produk_active_kategori ON produk(is_active, kategori_id);
+
+-- Short URLs
+CREATE INDEX IF NOT EXISTS idx_short_urls_code_active ON short_urls(code) WHERE is_active = true;
+CREATE INDEX IF NOT EXISTS idx_short_urls_created_at ON short_urls(created_at DESC);
 

@@ -10,8 +10,8 @@ export default async function LaporanPage() {
     }
 
     const [pendapatan, pengeluaran] = await Promise.all([
-        getPendapatan(),
-        getPengeluaran(),
+        getPendapatan(undefined, undefined, 2000),
+        getPengeluaran(undefined, undefined, 2000),
     ]);
 
     return (

@@ -25,6 +25,7 @@ import {
     Briefcase,
     Lock,
     Receipt,
+    Link2,
     type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -72,6 +73,7 @@ const NAV_GROUPS: NavGroup[] = [
     {
         title: "Sistem",
         items: [
+            { href: "/dashboard/short-url", label: "Short URL", icon: Link2, restricted: true },
             { href: "/dashboard/akun", label: "Manage Akun", icon: Lock, masterOnly: true },
         ],
     },

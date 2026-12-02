@@ -162,3 +162,17 @@ export type UserAuth = {
     last_sign_in_at: string | null;
     created_at: string;
 };
+
+export type ShortUrl = {
+    id: string;
+    code: string;
+    original_url: string;
+    title: string | null;
+    clicks: number;
+    is_active: boolean;
+    expires_at: string | null;
+    last_clicked_at: string | null;
+    user_id: string | null;
+    created_at: string;
+    updated_at: string;
+};
